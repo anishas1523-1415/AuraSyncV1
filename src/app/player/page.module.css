@@ -367,38 +367,106 @@
 .waterfall {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
-  padding-top: 40vh;
-  padding-bottom: 45vh;
+  gap: 1.1rem;
+  padding-top: 30vh;
+  padding-bottom: 60vh;
 }
+
+/* Lyrics: big bold lines; the one being sung lights up word by word, the rest recede with
+   distance (dimmer, softer). The glow follows the song's aura hue. */
+@property --fill {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+
+.lyricBlock { display: flex; flex-direction: column; }
 
 .lyricLine {
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: rgba(255, 255, 255, 0.22);
-  transition: all 0.4s cubic-bezier(0.19, 1, 0.22, 1);
-  filter: blur(0.3px);
-  line-height: 1.4;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.15em 0.32em;
+  font-size: 1.8rem;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  line-height: 1.22;
+  color: rgba(255, 255, 255, 0.3);
   cursor: pointer;
-  padding: 0.3rem 0;
+  padding: 0.2rem 0;
+  transform: scale(0.97);
   transform-origin: left center;
+  transition: color 0.5s ease, opacity 0.5s ease, transform 0.6s cubic-bezier(0.22, 1, 0.36, 1), filter 0.5s ease;
   user-select: none;
 }
+.lyricLine[data-distance="2"] { opacity: 0.85; filter: blur(0.6px); }
+.lyricLine[data-distance="3"] { opacity: 0.7; filter: blur(1.1px); }
+.lyricLine[data-distance="4"] { opacity: 0.55; filter: blur(1.6px); }
 
-.lyricLine:hover {
-  color: rgba(255, 255, 255, 0.55);
-}
+.lyricPast { color: rgba(255, 255, 255, 0.34); }
 
 .lyricActive {
-  font-size: 1.6rem;
   color: white;
-  filter: blur(0);
-  text-shadow: 0 0 15px hsl(var(--aura-hue), 80%, 60%);
-  transform: scale(1.02);
+  transform: scale(1);
+  filter: none;
 }
 
-.lyricPast {
-  color: rgba(255, 255, 255, 0.45);
+.lyricWord { display: inline-flex; flex-direction: column; align-items: flex-start; }
+
+/* The active line fills from left to right as it's sung */
+.lyricActive .wordText {
+  background: linear-gradient(90deg, #ffffff var(--fill), rgba(255, 255, 255, 0.38) var(--fill));
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  transition: --fill 0.28s linear;
+  filter: drop-shadow(0 0 14px hsla(var(--aura-hue), 85%, 65%, 0.35));
+}
+
+.wordReading {
+  font-size: 0.5em;
+  font-weight: 600;
+  letter-spacing: 0;
+  margin-top: 0.15em;
+  opacity: 0.85;
+}
+
+/* Instrumental gap: three dots that breathe and light up one by one until the next line */
+.interlude { display: flex; gap: 10px; padding: 14px 2px 4px; }
+.interlude i {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.3);
+  animation: breatheDot 1.6s ease-in-out infinite;
+}
+.interlude i:nth-child(1) { background: rgba(255, 255, 255, calc(0.3 + 0.7 * min(1, var(--gap) * 3))); }
+.interlude i:nth-child(2) { background: rgba(255, 255, 255, calc(0.3 + 0.7 * clamp(0, var(--gap) * 3 - 1, 1))); animation-delay: 0.2s; }
+.interlude i:nth-child(3) { background: rgba(255, 255, 255, calc(0.3 + 0.7 * clamp(0, var(--gap) * 3 - 2, 1))); animation-delay: 0.4s; }
+@keyframes breatheDot { 50% { transform: scale(1.25); } }
+
+/* "அ Aa": show or hide the Latin reading under Tamil / Hindi words */
+.readingToggle {
+  position: fixed;
+  left: 20px;
+  bottom: calc(env(safe-area-inset-bottom, 0px) + 28px);
+  z-index: 20;
+  display: inline-flex;
+  gap: 4px;
+  padding: 6px 10px;
+  border-radius: 12px;
+  font-weight: 700;
+  font-size: 0.8rem;
+  color: rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  cursor: pointer;
+}
+.readingOn { color: white; border-color: hsla(var(--aura-hue), 80%, 65%, 0.6); background: hsla(var(--aura-hue), 80%, 55%, 0.18); }
+
+@media (prefers-reduced-motion: reduce) {
+  .lyricLine, .lyricActive .wordText { transition: none; }
+  .interlude i { animation: none; }
 }
 
 .tinderActions {
@@ -728,3 +796,24 @@
 .closeQueueBtn:active {
   transform: scale(0.98);
 }
+
+/* Loop chip: a small count shows how many more times the song plays (∞ = on repeat) */
+.loopBtn { gap: 3px; }
+.loopCount { font-size: 0.68rem; font-weight: 800; line-height: 1; }
+
+/* Drag handle on each Up Next row */
+.dragHandle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 36px;
+  margin-left: 2px;
+  color: rgba(255, 255, 255, 0.4);
+  touch-action: none;
+  cursor: grab;
+}
+.dragHandle:active { cursor: grabbing; color: rgba(255, 255, 255, 0.8); }
+/* Rows move with the finger: no CSS transition or hover lift fighting the drag */
+.queueList .queueItem { position: relative; transition: background-color 0.2s ease, border-color 0.2s ease; }
+.queueList .queueItem:hover { transform: none; }

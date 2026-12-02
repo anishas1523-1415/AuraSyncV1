@@ -42,6 +42,30 @@ export const CATEGORY_MAP = {
     title: "Tamil Hits", color: "#f7971e", emoji: "🎵",
     seeds: ["latest tamil songs", "tamil hits", "anirudh hits", "tamil melody songs", "a r rahman tamil hits", "tamil kuthu songs", "yuvan shankar raja hits"],
   },
+  hindi: {
+    title: "Hindi Hits", color: "#a855f7", emoji: "🎶",
+    seeds: ["latest hindi songs", "bollywood hits", "arijit singh hits", "hindi romantic songs", "bollywood party songs", "hindi melody songs"],
+  },
+  telugu: {
+    title: "Telugu Hits", color: "#22c55e", emoji: "🎶",
+    seeds: ["latest telugu songs", "telugu hits", "thaman hits", "devi sri prasad hits", "telugu melody songs", "telugu mass songs"],
+  },
+  malayalam: {
+    title: "Malayalam Hits", color: "#14b8a6", emoji: "🎶",
+    seeds: ["latest malayalam songs", "malayalam hits", "sushin shyam songs", "malayalam melody songs", "malayalam film songs"],
+  },
+  kannada: {
+    title: "Kannada Hits", color: "#eab308", emoji: "🎶",
+    seeds: ["latest kannada songs", "kannada hits", "arjun janya hits", "kannada melody songs", "kannada film songs"],
+  },
+  punjabi: {
+    title: "Punjabi Hits", color: "#f97316", emoji: "🎶",
+    seeds: ["latest punjabi songs", "punjabi hits", "diljit dosanjh hits", "karan aujla songs", "punjabi party songs"],
+  },
+  english: {
+    title: "English Hits", color: "#ec4899", emoji: "🎶",
+    seeds: ["top english songs", "english pop hits", "billboard hot 100", "english love songs", "new english songs"],
+  },
   foryou: {
     title: "For You", color: "#ec4899", emoji: "✨",
     seeds: ["trending songs", "viral hits", "new music hits", "top songs this week"],

@@ -3,7 +3,7 @@ import { Redis } from '@upstash/redis';
 import { Ratelimit } from '@upstash/ratelimit';
 import { Innertube } from 'youtubei.js';
 import { supabase, isSupabaseActive } from '@/lib/supabase';
-import { musicRadio, musicSuggestions } from '@/lib/musicTracks';
+import { musicRadio, musicSuggestions, musicArtistImage } from '@/lib/musicTracks';
 import { createSearch } from '@/lib/ir/search';
 import { languageTrending, trendingNow, setTrendDataLoader } from '@/lib/ir/charts';
 import trendDataFile from '../../../../public/trend-data.json';
@@ -259,6 +259,18 @@ export async function GET(request) {
       return NextResponse.json({ suggestions }, { headers: { 'Cache-Control': 'public, s-maxage=3600' } });
     } catch (err) {
       return NextResponse.json({ suggestions: [] });
+    }
+  }
+
+  // An artist's photo (Afterglow, artist pages)
+  if (searchParams.has('artist')) {
+    const name = (searchParams.get('artist') || '').trim().slice(0, 120);
+    if (!name) return NextResponse.json({ image: null });
+    try {
+      const image = await withMusicTimeout(getMusicClient().then(yt => musicArtistImage(yt, name)), 6000);
+      return NextResponse.json({ image }, { headers: { 'Cache-Control': 'public, s-maxage=86400, stale-while-revalidate=604800' } });
+    } catch (err) {
+      return NextResponse.json({ image: null });
     }
   }
 

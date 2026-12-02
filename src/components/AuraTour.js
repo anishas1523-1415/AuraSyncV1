@@ -34,8 +34,14 @@ export default function AuraTour() {
     let done = false;
     try { done = localStorage.getItem(DONE_KEY) === "1"; } catch (e) {}
     if (!done && pathname === "/") {
-      const timer = setTimeout(() => { setStep(0); setActive(true); }, 1200);
-      return () => clearTimeout(timer);
+      // after Languages & artists (shown first to new listeners), never on top of it
+      const timer = setInterval(() => {
+        if (window.__auraOnboarding) return;
+        clearInterval(timer);
+        setStep(0);
+        setActive(true);
+      }, 1200);
+      return () => clearInterval(timer);
     }
   }, [pathname]);
 

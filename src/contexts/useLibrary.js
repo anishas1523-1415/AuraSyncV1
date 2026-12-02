@@ -11,6 +11,8 @@ import {
 } from "@/lib/library";
 import { creditedArtists, genreOf, moodOf } from "@/lib/activity";
 import { syncBlob, readCloud, writeMarker, loadLegacyLibrary, syncProfileToCloud, deleteCloudLibrary } from "@/lib/dbSync";
+import { addSeconds as diarySeconds, addPlay as diaryPlay, addSkip as diarySkip, addEvent as diaryEvent, mergeLedger } from "@/lib/afterglow/ledger";
+import { buildImport, IMPORT_SLOT } from "@/lib/afterglow/importer";
 import { exportTaste, applyTaste, mergeTasteState, resetTaste, seedFromLibrary, subscribeTaste } from "@/lib/ir/profile";
 
 const KEYS = {
@@ -21,6 +23,7 @@ const KEYS = {
   history: "aurasynq_play_history",
   historyCleared: "aurasynq_history_cleared_at",
   activity: "aurasynq_activity",
+  afterglow: "aurasynq_afterglow", // the listening diary behind the yearly recap
   settings: "aurasynq_settings",
   settingsAt: "aurasynq_settings_at",
   device: "aurasynq_device_id",
@@ -36,14 +39,18 @@ export const DEFAULT_SETTINGS = {
   autoplay: true,      // keep playing similar songs when the queue ends
   dataSaver: false,    // phone: no pre-downloading the next song or keeping songs offline
   pauseHistory: false, // don't record listening history
+  languages: [],       // chosen languages, most loved first (Languages & artists)
+  artists: [],         // chosen artists
+  onboardedAt: 0,      // when Languages & artists was completed or skipped (0: not yet)
 };
 
-const NAMES = ["liked", "playlists", "history", "activity", "taste", "settings"];
+const NAMES = ["liked", "playlists", "history", "activity", "afterglow", "taste", "settings"];
 const MERGE = {
   liked: mergeLiked,
   playlists: mergePlaylists,
   history: (a, b) => mergeHistory(a, b, HISTORY_LIMIT),
   activity: mergeActivity,
+  afterglow: mergeLedger,
   taste: mergeTasteState,
   settings: mergeSettings,
 };
@@ -80,6 +87,7 @@ export function useLibrary(user, { onAccountChange } = {}) {
   const historyRef = useRef([]);
   const historyClearedRef = useRef(0);
   const activityRef = useRef({ devices: {} });
+  const afterglowRef = useRef({ devices: {} });
   const settingsRef = useRef(DEFAULT_SETTINGS);
   const settingsAtRef = useRef(0);
   const deviceIdRef = useRef(null);
@@ -104,6 +112,7 @@ export function useLibrary(user, { onAccountChange } = {}) {
       case "playlists": return { items: playlistsRef.current, deleted: playlistsDeletedRef.current };
       case "history": return { items: historyRef.current, clearedAt: historyClearedRef.current };
       case "activity": return activityRef.current;
+      case "afterglow": return afterglowRef.current;
       case "taste": return exportTaste();
       case "settings": return { values: settingsRef.current, at: settingsAtRef.current };
       default: return null;
@@ -135,6 +144,10 @@ export function useLibrary(user, { onAccountChange } = {}) {
         activityRef.current = blob;
         writeStored(KEYS.activity, blob);
         refreshLifetime();
+        break;
+      case "afterglow":
+        afterglowRef.current = blob;
+        writeStored(KEYS.afterglow, blob);
         break;
       case "taste":
         applyTaste(blob);
@@ -196,6 +209,8 @@ export function useLibrary(user, { onAccountChange } = {}) {
     }
     activityRef.current = activity;
     if (!activity.devices[deviceIdRef.current]) activity.devices[deviceIdRef.current] = emptySlot();
+    const diary = readStored(KEYS.afterglow, null);
+    afterglowRef.current = diary?.devices ? diary : { devices: {} };
 
     setLikedTracks(likedRef.current);
     setCustomPlaylists(playlistsRef.current);
@@ -226,7 +241,8 @@ export function useLibrary(user, { onAccountChange } = {}) {
         if (!ok || userIdRef.current !== uid) { allOk = false; return false; }
       }
       const due = (force ? NAMES : dirtyNames()).filter((name) => {
-        if (name === "activity" && !force && Date.now() - lastActivitySyncRef.current < ACTIVITY_MIN_INTERVAL_MS) return false;
+        // listening time and the diary change constantly: they travel together, at most every 15 s
+        if ((name === "activity" || name === "afterglow") && !force && Date.now() - lastActivitySyncRef.current < ACTIVITY_MIN_INTERVAL_MS) return false;
         return true;
       });
       for (const name of due) {
@@ -354,6 +370,7 @@ export function useLibrary(user, { onAccountChange } = {}) {
     playlistsRef.current = []; playlistsDeletedRef.current = {};
     historyRef.current = []; historyClearedRef.current = 0;
     activityRef.current = { devices: { [deviceIdRef.current]: emptySlot() } };
+    afterglowRef.current = { devices: {} };
     settingsRef.current = DEFAULT_SETTINGS; settingsAtRef.current = 0;
     confirmedRef.current = {};
     bootstrappedRef.current = false;
@@ -505,10 +522,55 @@ export function useLibrary(user, { onAccountChange } = {}) {
     saveActivity();
   };
 
-  const addListenSeconds = (seconds) => {
+  // Real listening time; with the song it belongs to, it also goes into the Afterglow diary
+  const addListenSeconds = (seconds, track = null) => {
     if (!(seconds > 0)) return;
     mySlot().seconds = Math.round(mySlot().seconds + seconds);
+    if (track?.id && !settingsRef.current.pauseHistory) saveDiary(diarySeconds(afterglowRef.current, deviceIdRef.current, lightDiaryTrack(track), seconds));
     saveActivity();
+  };
+
+  // ─── Afterglow diary (streams, skips; seconds come in through addListenSeconds) ───
+
+  const lightDiaryTrack = (track) => ({ id: track.id, title: track.title, artist: track.artist, cover: track.cover });
+  const saveDiary = (ledger) => { afterglowRef.current = ledger; writeStored(KEYS.afterglow, ledger); };
+  // A song was heard for 30 seconds (or to the end of a shorter one); run = times in a row
+  const recordStream = (track, run = 1) => {
+    if (!track?.id || settingsRef.current.pauseHistory) return;
+    saveDiary(diaryPlay(afterglowRef.current, deviceIdRef.current, lightDiaryTrack(track), Date.now(), run));
+  };
+  const recordSkip = () => {
+    if (settingsRef.current.pauseHistory) return;
+    saveDiary(diarySkip(afterglowRef.current, deviceIdRef.current));
+  };
+  // Shares, pauses and likes, counted per year (kind: "share" | "pause" | "like")
+  const recordEvent = (kind) => {
+    if (settingsRef.current.pauseHistory) return;
+    saveDiary(diaryEvent(afterglowRef.current, deviceIdRef.current, kind));
+  };
+
+  // Once per account: what was recorded before the diary existed (see afterglow/importer.js).
+  // Waits until this device has merged the account's data, so the import sees every device.
+  const importAfterglowHistory = (accountCreated = null) => {
+    if (afterglowRef.current.devices?.[IMPORT_SLOT]) return false;
+    if (userIdRef.current && !bootstrappedRef.current) return false;
+    let diarySecondsSoFar = 0;
+    for (const [id, years] of Object.entries(afterglowRef.current.devices || {})) {
+      if (id === IMPORT_SLOT) continue;
+      for (const y of Object.values(years || {})) diarySecondsSoFar += Number(y.seconds) || 0;
+    }
+    const years = buildImport({
+      lifetime: activityTotals(activityRef.current),
+      history: historyRef.current,
+      liked: likedRef.current,
+      taste: exportTaste(),
+      accountCreated,
+      diarySeconds: diarySecondsSoFar,
+    });
+    if (!years) return false;
+    saveDiary(mergeLedger(afterglowRef.current, { devices: { [IMPORT_SLOT]: years } }));
+    if (userIdRef.current) schedule();
+    return true;
   };
 
   const clearHistory = () => {
@@ -533,6 +595,7 @@ export function useLibrary(user, { onAccountChange } = {}) {
     customPlaylists, playlistsRef, createPlaylist, deletePlaylist, renamePlaylist, addTrackToPlaylist, removeTrackFromPlaylist, toggleCollaborative,
     playHistory, historyRef, recordPlay, clearHistory,
     lifetime, addListenSeconds,
+    afterglowRef, recordStream, recordSkip, recordEvent, importAfterglowHistory,
     settings, settingsRef, updateSettings,
     syncState, pendingCount, lastSyncedAt, syncNow, prepareSignOut, deleteCloudData,
     isCloudSynced: syncState === "synced",

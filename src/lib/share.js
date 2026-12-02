@@ -28,6 +28,8 @@ const blobToBase64 = (blob) => new Promise((resolve, reject) => {
 
 export async function shareSong(track) {
   if (!track?.id) return;
+  // counted for Afterglow (contexts/AudioContext listens)
+  try { window.dispatchEvent(new CustomEvent("aurasynq:shared", { detail: { id: track.id } })); } catch (e) {}
   const title = cleanTitle(track.title);
   const link = songLink(track);
   const text = `🎵 ${title} — ${track.artist || "AuraSynq"}\nListen on AuraSynq`;
@@ -38,6 +40,14 @@ export async function shareSong(track) {
     console.warn("AuraSynq: couldn't draw the share card", e);
   }
 
+  if (await shareImage({ card, filename: `aurasynq-${track.id}.png`, title, text, url: link, dialogTitle: "Share this song" })) return;
+  await shareOrCopy({ title, text, url: link }, "Song link copied to clipboard!");
+}
+
+// Shares an image (with text and a link) through the phone's share sheet, or the browser's where it
+// can share files. Resolves true when it was shared or the person cancelled, false when the caller
+// should fall back to sharing a plain link.
+export async function shareImage({ card, filename, title, text, url, dialogTitle = "Share" }) {
   if (isMobileApp) {
     try {
       const [{ Share }, { Filesystem, Directory }] = await Promise.all([
@@ -46,34 +56,29 @@ export async function shareSong(track) {
       ]);
       let files;
       if (card) {
-        const { uri } = await Filesystem.writeFile({
-          path: `aurasynq-${track.id}.png`,
-          data: await blobToBase64(card),
-          directory: Directory.Cache,
-        });
+        const { uri } = await Filesystem.writeFile({ path: filename, data: await blobToBase64(card), directory: Directory.Cache });
         files = [uri];
       }
-      await Share.share({ title, text: `${text}\n${link}`, files, dialogTitle: "Share this song" });
-      return;
+      await Share.share({ title, text: url ? `${text}
+${url}` : text, files, dialogTitle });
+      return true;
     } catch (err) {
-      if (/cancel/i.test(err?.message || "")) return;
+      if (/cancel/i.test(err?.message || "")) return true;
       console.warn("AuraSynq: native share failed", err);
     }
   }
-
-  // Browsers that can share files get the card too
   if (card && typeof navigator !== "undefined" && navigator.canShare) {
-    const file = new File([card], `aurasynq-${track.id}.png`, { type: "image/png" });
+    const file = new File([card], filename, { type: "image/png" });
     if (navigator.canShare({ files: [file] })) {
       try {
-        await navigator.share({ title, text, url: link, files: [file] });
-        return;
+        await navigator.share({ title, text, ...(url ? { url } : {}), files: [file] });
+        return true;
       } catch (e) {
-        if (e?.name === "AbortError") return;
+        if (e?.name === "AbortError") return true;
       }
     }
   }
-  await shareOrCopy({ title, text, url: link }, "Song link copied to clipboard!");
+  return false;
 }
 
 export async function shareInvite({ title, text, path }, successMessage) {

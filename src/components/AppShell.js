@@ -7,6 +7,7 @@ import MiniPlayer from "./MiniPlayer";
 import NetworkBanner from "./NetworkBanner";
 import UpdateBanner from "./UpdateBanner";
 import AuraTour from "./AuraTour";
+import TasteOnboarding from "./TasteOnboarding";
 import SoftStatusBar from "./SoftStatusBar";
 import AuraDial from "./AuraDial";
 import { useAndroidBackButton } from "@/lib/backButton";
@@ -144,6 +145,7 @@ export default function AppShell() {
       <NetworkBanner />
       <UpdateBanner />
       <AuraTour />
+      <TasteOnboarding />
       {isMobileApp && <SoftStatusBar />}
 
       {showSharedBanner && (

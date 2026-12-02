@@ -3,7 +3,7 @@
 // Needs no PO token, so it doesn't wait for BotGuard.
 import { Innertube, UniversalCache } from "youtubei-web/web";
 import { nativeFetch } from "./nativeHttp";
-import { musicRadio, searchMusicSongs, musicSuggestions } from "../musicTracks";
+import { musicRadio, searchMusicSongs, musicSuggestions, musicArtistImage } from "../musicTracks";
 import { createSearch } from "../ir/search";
 import { languageTrending, trendingNow, setTrendDataLoader } from "../ir/charts";
 import { apiUrl } from "@/lib/api";
@@ -52,6 +52,10 @@ export async function searchSongs(query, { profile = null, trending = null, ligh
 
 export async function relatedSongs(videoId) {
   return musicRadio(await getClient(), videoId);
+}
+
+export async function artistImage(name) {
+  return musicArtistImage(await getClient(), name);
 }
 
 export async function suggestQueries(query) {

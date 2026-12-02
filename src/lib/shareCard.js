@@ -7,7 +7,7 @@ const WIDTH = 1080;
 const HEIGHT = 1920;
 const COVER = 760;
 
-const loadImage = (src) => new Promise((resolve, reject) => {
+export const loadImage = (src) => new Promise((resolve, reject) => {
   const img = new Image();
   img.crossOrigin = "anonymous";
   img.onload = () => resolve(img);
@@ -17,7 +17,7 @@ const loadImage = (src) => new Promise((resolve, reject) => {
 
 // Covers live on Google's image servers. In the app they're fetched natively (no CORS), so the
 // canvas can still be exported; on the web the image servers allow cross-origin reads.
-async function loadCover(url) {
+export async function loadCover(url) {
   if (!url) return null;
   try {
     if (isMobileApp) {
@@ -34,7 +34,7 @@ async function loadCover(url) {
 }
 
 // Average colour of the cover, darkened, for the backdrop
-function dominantColor(img) {
+export function dominantColor(img) {
   try {
     const c = document.createElement("canvas");
     c.width = c.height = 24;
@@ -50,7 +50,7 @@ function dominantColor(img) {
   }
 }
 
-const roundRect = (ctx, x, y, w, h, r) => {
+export const roundRect = (ctx, x, y, w, h, r) => {
   ctx.beginPath();
   ctx.moveTo(x + r, y);
   ctx.arcTo(x + w, y, x + w, y + h, r);
@@ -61,7 +61,7 @@ const roundRect = (ctx, x, y, w, h, r) => {
 };
 
 // Up to `maxLines` lines, the last one ending in "…" if the text doesn't fit
-function wrapText(ctx, text, maxWidth, maxLines) {
+export function wrapText(ctx, text, maxWidth, maxLines) {
   const words = text.split(/\s+/);
   const lines = [];
   let line = "";

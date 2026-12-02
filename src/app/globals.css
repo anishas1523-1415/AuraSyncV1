@@ -196,3 +196,6 @@ a {
   align-items: center;
   justify-content: center;
 }
+
+/* Afterglow screenshots and recordings leave out the in-app status bar */
+html.ag-capture [data-soft-status-bar] { visibility: hidden; }

@@ -17,6 +17,7 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.getcapacitor.BridgeActivity;
+import com.aurasynq.app.capture.AuraCapturePlugin;
 
 public class MainActivity extends BridgeActivity {
 
@@ -29,6 +30,7 @@ public class MainActivity extends BridgeActivity {
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
+        registerPlugin(AuraCapturePlugin.class); // Afterglow: exact screenshots and screen recording
         super.onCreate(savedInstanceState);
         // Let the app draw beside the camera notch / punch-hole, so the in-app bar can sit there
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {

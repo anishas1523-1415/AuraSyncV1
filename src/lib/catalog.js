@@ -419,3 +419,43 @@ export async function forYouSongs({ history = [], liked = [], fallbackSeeds = []
   // Songs this list hasn't shown lately first, so each round brings new picks
   return showList(key, preferUnseen(key, freshen(list, count * 4), count));
 }
+
+// ─── Artist photos (Afterglow) ───
+// Phone first, the server as fallback; remembered for two weeks (null = no photo found, for a day)
+const ARTIST_KEY = "aurasynq_artist_images";
+const artistMemory = new Map();
+export function artistImage(name) {
+  if (!name || typeof window === "undefined") return Promise.resolve(null);
+  const key = name.toLowerCase().trim();
+  if (artistMemory.has(key)) return artistMemory.get(key);
+  let stored = {};
+  try { stored = JSON.parse(localStorage.getItem(ARTIST_KEY) || "{}"); } catch (e) {}
+  const hit = stored[key];
+  if (hit && Date.now() - hit.at < (hit.url ? 14 : 1) * 86400000) {
+    const p = Promise.resolve(hit.url);
+    artistMemory.set(key, p);
+    return p;
+  }
+  const p = (async () => {
+    let url = null;
+    const music = await loadMusic();
+    if (music?.artistImage) {
+      try { url = await music.artistImage(name); } catch (e) { /* ask the server */ }
+    }
+    if (!url) {
+      try {
+        const res = await fetch(apiUrl(`/api/search?${new URLSearchParams({ artist: name })}`));
+        if (res.ok) url = (await res.json()).image || null;
+      } catch (e) { /* offline: no photo this time */ return null; }
+    }
+    try {
+      const all = JSON.parse(localStorage.getItem(ARTIST_KEY) || "{}");
+      all[key] = { url, at: Date.now() };
+      const trimmed = Object.fromEntries(Object.entries(all).sort((a, b) => b[1].at - a[1].at).slice(0, 300));
+      localStorage.setItem(ARTIST_KEY, JSON.stringify(trimmed));
+    } catch (e) {}
+    return url;
+  })();
+  artistMemory.set(key, p);
+  return p;
+}

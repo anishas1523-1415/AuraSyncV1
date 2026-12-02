@@ -67,6 +67,7 @@ export default function SoftStatusBar() {
   return (
     <div
       aria-hidden="true"
+      data-soft-status-bar=""
       style={{
         position: "fixed",
         top: 0,

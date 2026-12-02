@@ -7,6 +7,7 @@ import { trackFeatures } from "./classify.js";
 import { cosine } from "./rank.js";
 import { pushSessionEvent, sessionVector, intentVector } from "./context.js";
 import { analyzeQuery } from "./query.js";
+import { normalize } from "./text.js";
 
 const KEY = "aurasynq_taste";
 const MAX_TRACKS = 400;
@@ -189,10 +190,39 @@ export function getProfile() {
       vector[k] = (vector[k] || 0) + SEARCH_WEIGHT * listenNorm * (q.w * decay(q.at)) / qNorm;
     }
   }
+  const prefs = preferenceVector();
+  const prefKeys = Object.keys(prefs);
+  if (prefKeys.length) {
+    const listenNorm = Math.sqrt(Object.values(vector).reduce((n, v) => n + v * v, 0));
+    const prefNorm = Math.sqrt(prefKeys.reduce((n, k) => n + prefs[k] ** 2, 0)) || 1;
+    const scale = listenNorm ? PREF_WEIGHT * listenNorm : 1; // no listening yet: preferences alone
+    for (const k of prefKeys) vector[k] = (vector[k] || 0) + (scale * prefs[k]) / prefNorm;
+  }
   const norm = Math.sqrt(Object.values(vector).reduce((n, v) => n + v * v, 0));
   if (!norm) return null;
   profileCache = Object.fromEntries(Object.entries(vector).map(([k, v]) => [k, v / norm]));
   return profileCache;
+}
+
+// ─── Chosen at sign-up (Languages & artists): a starting point the listening then refines ───
+// Chosen languages rank first in their order, chosen artists come in as liked artists. With little
+// listening they lead; as listening grows they shrink to a gentle nudge (PREF_WEIGHT of it).
+let preferences = { languages: [], artists: [] };
+const PREF_WEIGHT = 0.45;
+export function setPreferences({ languages = [], artists = [] } = {}) {
+  const same = JSON.stringify(preferences) === JSON.stringify({ languages, artists });
+  if (same) return;
+  preferences = { languages: [...languages], artists: [...artists] };
+  profileCache = null;
+  version += 1;
+}
+export const getPreferences = () => preferences;
+
+function preferenceVector() {
+  const v = {};
+  preferences.languages.forEach((lang, i) => { v[`lang:${lang}`] = Math.max(0.4, 1 - i * 0.2); });
+  preferences.artists.forEach((name) => { const a = normalize(name); if (a) v[`artist:${a}`] = 0.7; });
+  return v;
 }
 
 // The current session's vector (last songs heard, newest first in weight), or null

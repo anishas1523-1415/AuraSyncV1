@@ -13,7 +13,8 @@ export default function MiniPlayer() {
   const router = useRouter();
   const pathname = usePathname();
   const coverRef = useRef(null);
-  const visible = !!currentTrack && pathname !== "/player";
+  // The player and Afterglow show the song themselves
+  const visible = !!currentTrack && pathname !== "/player" && pathname !== "/afterglow";
 
   // Website: the playing video sits in the mini player's cover spot
   useEffect(() => {

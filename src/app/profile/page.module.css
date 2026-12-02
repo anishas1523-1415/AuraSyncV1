@@ -780,3 +780,42 @@
 
 .learnedNote { font-size: 0.75rem; color: var(--text-muted); }
 .learnedNote strong { color: #00ffcc; }
+
+/* Afterglow entry: a dark glass card with a slow aurora sheen */
+.afterglowCard {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 1.5rem;
+  padding: 16px 18px;
+  border-radius: 22px;
+  color: #fff;
+  background: linear-gradient(120deg, rgba(76, 29, 149, 0.55), rgba(15, 18, 38, 0.9) 60%, rgba(157, 23, 77, 0.45));
+  border: 1px solid rgba(240, 171, 252, 0.25);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35), 0 0 30px rgba(168, 85, 247, 0.18);
+}
+.afterglowCard:active { transform: scale(0.98); }
+.afterglowShine {
+  position: absolute;
+  inset: -50%;
+  background: conic-gradient(from 0deg, transparent, rgba(240, 171, 252, 0.18), transparent 30%);
+  animation: afterglowSpin 8s linear infinite;
+  pointer-events: none;
+}
+@keyframes afterglowSpin { to { transform: rotate(360deg); } }
+.afterglowEmblem { position: relative; width: 42px; height: auto; filter: drop-shadow(0 0 12px rgba(236, 72, 153, 0.6)); }
+.afterglowText { position: relative; flex: 1; min-width: 0; }
+.afterglowText small { font-size: 0.68rem; letter-spacing: 0.18em; text-transform: uppercase; color: rgba(255, 255, 255, 0.6); }
+.afterglowText h3 {
+  font-size: 1.2rem;
+  font-weight: 900;
+  background: linear-gradient(90deg, #fff, #f0abfc);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.afterglowText p { font-size: 0.8rem; color: rgba(255, 255, 255, 0.6); }
+.afterglowCard > svg { position: relative; opacity: 0.7; }
+@media (prefers-reduced-motion: reduce) { .afterglowShine { animation: none; } }

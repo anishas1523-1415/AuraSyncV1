@@ -212,3 +212,29 @@ export async function musicSuggestions(yt, query) {
     .filter((t) => t && !seen.has(t.toLowerCase()) && seen.add(t.toLowerCase()))
     .slice(0, 8);
 }
+
+// Sharpest version of a cover or photo: Google image URLs encode their size (=w544-h544 / =s120),
+// so ask for `size` pixels; video thumbnails go up from hqdefault (480px) to the HD frame
+export function hiResImage(url, size = 1200) {
+  if (!url) return url;
+  if (/googleusercontent\.com|ggpht\.com/.test(url)) {
+    if (/=w\d+-h\d+/.test(url)) return url.replace(/=w\d+-h\d+[^&?#]*/, `=w${size}-h${size}-l90-rj`);
+    if (/=s\d+/.test(url)) return url.replace(/=s\d+[^&?#]*/, `=s${size}`);
+    return `${url}=w${size}-h${size}`;
+  }
+  return url;
+}
+
+// An artist's photo from YouTube Music (null when the name isn't clearly that artist)
+const simpleName = (s = "") => s.toLowerCase().normalize("NFKD").replace(/[^a-z0-9஀-௿ऀ-ॿ]+/g, "");
+export async function musicArtistImage(yt, name, size = 544) {
+  const res = await yt.music.search(name, { type: "artist" });
+  const shelf = res?.artists ?? res?.contents?.find((c) => c?.contents?.length);
+  const items = (shelf?.contents || []).slice(0, 4);
+  const wanted = simpleName(name);
+  const artist = items.find((a) => simpleName(String(a?.name || a?.title || "")) === wanted)
+    || items.find((a) => { const n = simpleName(String(a?.name || a?.title || "")); return n && (n.includes(wanted) || wanted.includes(n)); });
+  const thumbs = artist?.thumbnails || artist?.thumbnail?.contents || [];
+  const best = [...thumbs].sort((a, b) => (b.width || 0) - (a.width || 0))[0]?.url;
+  return best ? hiResImage(best, size) : null;
+}

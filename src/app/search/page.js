@@ -6,7 +6,12 @@ import { useAudio } from "@/contexts/AudioContext";
 import { useRouter } from "next/navigation";
 import AddToPlaylistModal from "@/components/AddToPlaylistModal";
 import { toast } from "@/lib/toast";
-import { searchSongs, suggestQueries, localSuggestions, searchMoments, relatedSongs } from "@/lib/catalog";
+import { searchSongs, suggestQueries, localSuggestions, searchMoments, relatedSongs, chartSongs } from "@/lib/catalog";
+import { orderedLanguages, LANGUAGES } from "@/lib/musicWorld";
+import { LanguageTile } from "@/components/TasteOnboarding";
+import ArtistAvatar from "@/components/ArtistAvatar";
+import { favouriteTracks } from "@/lib/ir/profile";
+import { creditedArtists } from "@/lib/activity";
 import { voiceAvailable } from "@/lib/voice";
 import { Capacitor } from "@capacitor/core";
 import ListenOverlay from "@/components/ListenOverlay";
@@ -28,7 +33,24 @@ const genres = [
 ];
 
 export default function Search() {
-  const { playTrack, currentTrack } = useAudio();
+  const { playTrack, currentTrack, settings } = useAudio();
+  // Browse: the listener's languages first, artists they love, and what's new in their language
+  const myLanguages = settings?.languages || [];
+  const [releases, setReleases] = useState([]);
+  const [bestNew, setBestNew] = useState([]);
+  const [lovedArtists, setLovedArtists] = useState([]);
+  useEffect(() => {
+    let live = true;
+    const main = myLanguages[0];
+    if (main) chartSongs(main).then((t) => live && setReleases(t.slice(0, 12))).catch(() => {});
+    chartSongs("now").then((t) => { if (!live) return; setBestNew(t.slice(0, 6)); if (!main) setReleases(t.slice(6, 18)); }).catch(() => {});
+    // Chosen artists first, then the ones they actually play most
+    const played = favouriteTracks(40).flatMap((t) => creditedArtists(t.artist));
+    const names = [...(settings?.artists || []), ...played].filter((n, i, all) => n && all.findIndex((x) => x.toLowerCase() === n.toLowerCase()) === i);
+    setLovedArtists(names.slice(0, 12));
+    return () => { live = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [myLanguages.join(","), (settings?.artists || []).join(",")]);
   const [canListen, setCanListen] = useState(false);
   const [listenOpen, setListenOpen] = useState(false);
   // Song (hum) search needs songs cached on the device, which only the Android app does
@@ -346,6 +368,70 @@ export default function Search() {
                       <X size={14} />
                     </button>
                   </div>
+                ))}
+              </div>
+            </section>
+          )}
+
+          <section className={styles.section}>
+            <h2>Languages</h2>
+            <div className={styles.langRow}>
+              {orderedLanguages(myLanguages).slice(0, myLanguages.length > 2 ? myLanguages.length : 4).map((lang) => (
+                <LanguageTile key={lang.id} lang={lang} compact onClick={() => router.push(`/category/${lang.id}`)} />
+              ))}
+            </div>
+            {myLanguages.length < LANGUAGES.length && (
+              <div className={styles.langMore}>
+                {orderedLanguages(myLanguages).slice(myLanguages.length > 2 ? myLanguages.length : 4).map((lang) => (
+                  <button key={lang.id} className={styles.momentChip} onClick={() => router.push(`/category/${lang.id}`)}>{lang.native === lang.name ? lang.name : `${lang.native} · ${lang.name}`}</button>
+                ))}
+              </div>
+            )}
+          </section>
+
+          {lovedArtists.length > 0 && (
+            <section className={styles.section}>
+              <h2>Artists for you</h2>
+              <div className={styles.artistRow}>
+                {lovedArtists.map((name) => (
+                  <button key={name} className={styles.artistCard} onClick={() => { setQuery(name); doSearch(name); }}>
+                    <ArtistAvatar name={name} className={styles.artistPhoto} />
+                    <span>{name}</span>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {releases.length > 0 && (
+            <section className={styles.section}>
+              <h2>New in {myLanguages[0] ? (LANGUAGES.find((l) => l.id === myLanguages[0])?.name || "your language") : "music"}</h2>
+              <div className={styles.posterRow}>
+                {releases.map((track) => (
+                  <button key={track.id} className={styles.poster} onClick={() => handlePlayTrack(track, releases)}>
+                    <img src={track.cover} alt="" loading="lazy" draggable={false} />
+                    <strong>{track.title?.split("|")[0].split("(")[0].trim()}</strong>
+                    <small>{track.artist}</small>
+                  </button>
+                ))}
+              </div>
+            </section>
+          )}
+
+          {bestNew.length > 0 && (
+            <section className={styles.section}>
+              <h2>Best new songs</h2>
+              <div className={styles.bestList}>
+                {bestNew.map((track, i) => (
+                  <button key={track.id} className={styles.bestItem} onClick={() => handlePlayTrack(track, bestNew)}>
+                    <span className={styles.bestRank}>{i + 1}</span>
+                    <img src={track.cover} alt="" loading="lazy" draggable={false} />
+                    <span className={styles.bestInfo}>
+                      <strong>{track.title?.split("|")[0].split("(")[0].trim()}</strong>
+                      <small>{track.artist}</small>
+                    </span>
+                    <Play size={18} weight="fill" className={styles.bestPlay} />
+                  </button>
                 ))}
               </div>
             </section>

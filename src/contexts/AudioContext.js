@@ -7,7 +7,7 @@ import { tasteFromTotals } from "@/lib/activity";
 import { toast } from "@/lib/toast";
 import { apiUrl, isMobileApp } from "@/lib/api";
 import { relatedSongs, warmCatalog, trendingIds } from "@/lib/catalog";
-import { recordFeedback, lastJudged } from "@/lib/ir/profile";
+import { recordFeedback, lastJudged, setPreferences } from "@/lib/ir/profile";
 import { rankRadio, radioAnchor, mergeRadio, rerankUpcoming } from "@/lib/ir/recommend";
 import { getYouTubeElement } from "@/lib/youtubeEmbed";
 
@@ -211,13 +211,17 @@ export function AudioProvider({ children }) {
     customPlaylists, playlistsRef, createPlaylist, deletePlaylist, renamePlaylist,
     addTrackToPlaylist: addToPlaylist, removeTrackFromPlaylist, toggleCollaborative,
     playHistory, historyRef, recordPlay, clearHistory: clearHistoryData,
-    lifetime, addListenSeconds,
-    settings, settingsRef, updateSettings,
+    lifetime, addListenSeconds, afterglowRef, recordStream, recordSkip, recordEvent, importAfterglowHistory,
+    settings, settingsRef, updateSettings, libraryReady,
     syncState, pendingCount, lastSyncedAt, syncNow, prepareSignOut, deleteCloudData,
   } = useLibrary(user, { onAccountChange: () => accountChangeRef.current() });
   const playHistoryRef = historyRef;
   const listenStats = { totalSeconds: lifetime.seconds, trackPlays: lifetime.plays };
   const [isShuffle, setIsShuffle] = useState(false);
+  // Loop: 0 off, 1 = play this song once more, 2 = twice more, 3 = on repeat (until changed)
+  const [loopMode, setLoopMode] = useState(0);
+  const loopModeRef = useRef(0);
+  const loopLeftRef = useRef(0); // repeats still to come for the current song
   const [contextPlaylist, setContextPlaylist] = useState(null);
   const [sharedTrackInfo, setSharedTrackInfo] = useState(null);
   const audioRef = useRef(null);
@@ -245,6 +249,12 @@ export function AudioProvider({ children }) {
   const pendingListenRef = useRef(0);
   const trackListenRef = useRef(0);
   const secondsHeardRef = useRef(0);      // real listening time of the current song (for feedback)
+  // Afterglow: this listen of the current song (counted as a play at 30 s, or a skip if left before)
+  const streamRef = useRef({ heard: 0, counted: false, skipped: false });
+  const lastStreamRef = useRef({ id: null, run: 0 }); // same song streamed back to back
+  // While Afterglow plays its soundtrack nothing is recorded (history, stats, diary, taste), so the
+  // recap can't change the numbers it is showing
+  const recapModeRef = useRef(false);
   const judgedRef = useRef(null);         // song already judged (ended), so it isn't counted twice
   const reorderPendingRef = useRef(false); // a skip happened: re-rank Up Next once the next song plays
   const lastTickRef = useRef(null);
@@ -309,6 +319,11 @@ export function AudioProvider({ children }) {
 
   // ─── Settings ────────────────────────────────────────────
 
+  // Chosen languages and artists feed the taste profile (lib/ir/profile)
+  useEffect(() => {
+    setPreferences({ languages: settings.languages || [], artists: settings.artists || [] });
+  }, [settings.languages, settings.artists]);
+
   // Haptics off: every tap's vibration becomes a no-op (the calls are spread across the UI)
   useEffect(() => {
     if (settings.haptics || typeof navigator === "undefined" || !navigator.vibrate) return;
@@ -324,9 +339,44 @@ export function AudioProvider({ children }) {
   // ─── Listening stats ─────────────────────────────────────
   // Real listening time is counted in batches into this device's slot of the lifetime activity
 
+  // A play counts once the song has been heard for 30 seconds (or nearly all of a shorter song)
+  const countStream = (mediaDuration) => {
+    const track = currentTrackRef.current;
+    const stream = streamRef.current;
+    if (!track || stream.counted || recapModeRef.current) return;
+    const duration = Number.isFinite(mediaDuration) && mediaDuration > 0 ? mediaDuration : track.duration || 0;
+    if (stream.heard < (duration > 0 ? Math.min(30, duration * 0.9) : 30)) return;
+    stream.counted = true;
+    const last = lastStreamRef.current;
+    const run = last.id === track.id ? last.run + 1 : 1;
+    lastStreamRef.current = { id: track.id, run };
+    recordStream(track, run);
+  };
+
+  // Shares come from all over the UI (lib/share.js announces them)
+  useEffect(() => {
+    const onShare = () => recordEvent("share");
+    window.addEventListener("aurasynq:shared", onShare);
+    return () => window.removeEventListener("aurasynq:shared", onShare);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const setRecapMode = (on) => {
+    if (on === recapModeRef.current) return;
+    if (on) flushListenStats(); // what was heard before the recap still counts
+    recapModeRef.current = on;
+    if (!on) {
+      // the song the recap left playing isn't judged or counted for the part heard during the recap
+      pendingListenRef.current = 0;
+      streamRef.current = { heard: 0, counted: true, skipped: true };
+      if (currentTrackRef.current) judgedRef.current = currentTrackRef.current.id;
+    }
+  };
+
   const flushListenStats = () => {
     if (pendingListenRef.current <= 0) return;
-    addListenSeconds(pendingListenRef.current);
+    if (recapModeRef.current) { pendingListenRef.current = 0; return; }
+    addListenSeconds(pendingListenRef.current, currentTrackRef.current);
     pendingListenRef.current = 0;
   };
 
@@ -357,6 +407,35 @@ export function AudioProvider({ children }) {
     if (!track || queueRef.current.some(t => t.id === track.id)) return;
     recordFeedback(track, "queue");
     addToQueue(track);
+  };
+
+  // Loop button: off -> once -> twice -> forever -> off
+  const cycleLoop = () => {
+    const nextMode = (loopModeRef.current + 1) % 4;
+    loopModeRef.current = nextMode;
+    loopLeftRef.current = nextMode === 3 ? Infinity : nextMode;
+    setLoopMode(nextMode);
+    return nextMode;
+  };
+  // The song finished: play it again if a loop is set. Once the repeats asked for are used up the
+  // loop switches itself off, and the queue carries on.
+  const loopAgain = () => {
+    if (loopLeftRef.current <= 0) return false;
+    if (loopLeftRef.current !== Infinity) loopLeftRef.current -= 1;
+    if (loopLeftRef.current === 0) { loopModeRef.current = 0; setLoopMode(0); }
+    streamRef.current = { heard: 0, counted: false, skipped: false }; // a new listen
+    secondsHeardRef.current = 0;
+    judgedRef.current = null;
+    seekTo(0);
+    safePlay();
+    return true;
+  };
+
+  // Drag to reorder Up Next (the playing song keeps playing wherever it ends up)
+  const reorderQueue = (nextOrder) => {
+    if (!Array.isArray(nextOrder) || nextOrder.length !== queueRef.current.length) return;
+    commitQueue(nextOrder);
+    if (!isShuffleRef.current) originalQueueRef.current = nextOrder;
   };
 
   const toggleShuffle = () => {
@@ -501,9 +580,15 @@ export function AudioProvider({ children }) {
   // skipped early. Feeds the listener's taste profile (ir/profile).
   const judgeListen = (ended = false) => {
     const track = currentTrackRef.current;
-    if (!track || judgedRef.current === track.id) return;
+    if (!track || judgedRef.current === track.id || recapModeRef.current) return;
     const heard = secondsHeardRef.current;
     const duration = durationRef.current || track.duration || 0;
+    const stream = streamRef.current;
+    if (!ended && !stream.counted && !stream.skipped && stream.heard > 0) {
+      stream.skipped = true;
+      recordSkip();
+      lastStreamRef.current = { id: null, run: 0 }; // a skip in between breaks "in a row"
+    }
     if (ended || (duration && heard >= duration * 0.7)) recordFeedback(track, "complete");
     // Listened a while without finishing: the longer, the stronger (up to 2x at 3 minutes)
     else if (heard >= 30) recordFeedback(track, "play", { scale: Math.min(2, heard / 90) });
@@ -531,6 +616,7 @@ export function AudioProvider({ children }) {
   };
 
   const addToHistory = (track) => {
+    if (recapModeRef.current) return;
     recordPlay(track, { keepHistory: !settingsRef.current.pauseHistory });
   };
 
@@ -547,12 +633,14 @@ export function AudioProvider({ children }) {
 
     if (currentTrackRef.current?.id === track.id) {
       if (newQueue || progressRef.current > 20) recordFeedback(track, "replay");
+      streamRef.current = { heard: 0, counted: false, skipped: false }; // a fresh listen
       seekTo(0);
       if (shouldAutoPlay) safePlay();
       return;
     }
 
     judgeListen();
+    if (loopModeRef.current !== 3 && loopLeftRef.current > 0) { loopLeftRef.current = 0; loopModeRef.current = 0; setLoopMode(0); }
     // Picked from a list (not autoplay) and heard within the last day: they came back to it
     if (newQueue) {
       const last = lastJudged(track.id);
@@ -563,6 +651,7 @@ export function AudioProvider({ children }) {
     recoveryRef.current = { trackId: null, attempts: 0, resumeAt: 0 };
     trackListenRef.current = 0;
     secondsHeardRef.current = 0;
+    streamRef.current = { heard: 0, counted: false, skipped: false };
     lastTickRef.current = null;
 
     const hadOwnLyrics = !!track.lyrics;
@@ -775,7 +864,7 @@ export function AudioProvider({ children }) {
         if (fresh.length) {
           commitQueue([...queueRef.current, ...fresh]);
           originalQueueRef.current = [...originalQueueRef.current, ...fresh];
-          if (settingsRef.current.radioAlerts) toast(`📻 Aura Radio queued ${fresh.length} songs like "${shortTitle(seed.title).slice(0, 28)}"`);
+          if (settingsRef.current.radioAlerts && !recapModeRef.current) toast(`📻 Aura Radio queued ${fresh.length} songs like "${shortTitle(seed.title).slice(0, 28)}"`);
         }
         return fresh;
       } catch (e) {
@@ -868,7 +957,11 @@ export function AudioProvider({ children }) {
   const togglePlay = () => {
     const audio = audioRef.current;
     if (!audio || !currentTrackRef.current) return;
-    if (audio.paused) resume(); else pause();
+    if (audio.paused) resume();
+    else {
+      pause();
+      if (!recapModeRef.current) recordEvent("pause"); // the listener paused (not a stall or the end)
+    }
   };
 
   const syncPositionState = () => {
@@ -1296,8 +1389,9 @@ export function AudioProvider({ children }) {
     onEnded: () => {
       judgeListen(true);
       clearStallTimer();
-      setIsPlaying(false);
       setProgress(0);
+      if (loopAgain()) return;
+      setIsPlaying(false);
       playNext(true);
     },
     onDurationChange: (e) => {
@@ -1321,8 +1415,10 @@ export function AudioProvider({ children }) {
           pendingListenRef.current += delta;
           trackListenRef.current += delta;
           secondsHeardRef.current += delta;
+          streamRef.current.heard += delta;
         }
       }
+      countStream(a.duration);
       lastTickRef.current = t;
       if (pendingListenRef.current >= 10) flushListenStats();
       // Playing smoothly again after a reconnect: allow future recoveries
@@ -1348,14 +1444,14 @@ export function AudioProvider({ children }) {
 
   return (
     <AudioContext.Provider value={{
-      currentTrack, isPlaying, isBuffering, playTrack, togglePlay, seekTo, playNext, playPrevious, stopAudio, playHistory, queue, setQueue, removeFromQueue, addToQueue: queueByListener, isShuffle, toggleShuffle, syncUpNext,
+      currentTrack, isPlaying, isBuffering, playTrack, togglePlay, seekTo, playNext, playPrevious, stopAudio, playHistory, queue, setQueue, removeFromQueue, addToQueue: queueByListener, isShuffle, toggleShuffle, syncUpNext, loopMode, cycleLoop, reorderQueue,
       likedTracks, toggleLikeTrack, isTrackLiked,
       customPlaylists, createPlaylist, deletePlaylist, renamePlaylist, addTrackToPlaylist, removeTrackFromPlaylist, toggleCollaborative,
       contextPlaylist, setContextPlaylist,
       downloadTrack, deleteDownloadedTrack,
       sharedTrackInfo, setSharedTrackInfo, clearSharedTrack, openSharedTrack, playSharedTrack,
-      getUserTasteProfile, listenStats, prefetchTracks,
-      settings, updateSettings, clearHistory,
+      getUserTasteProfile, listenStats, prefetchTracks, afterglowRef, setRecapMode, importAfterglowHistory,
+      settings, updateSettings, clearHistory, libraryReady,
       lifetime, syncNow, isSyncing: syncState === "syncing", syncState, pendingCount, lastSyncedAt,
       isCloudSynced: syncState === "synced", prepareSignOut, deleteCloudData
     }}>

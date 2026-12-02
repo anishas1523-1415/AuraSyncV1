@@ -5,15 +5,17 @@ import { useAudio } from "@/contexts/AudioContext";
 import { useState, useEffect, useMemo } from "react";
 import {
   SignOut, MusicNote, Clock, Heart, Gear, Bell, Shield, CaretRight, CaretDown, Play, DownloadSimple, X,
-  Export, Trash, Pause, PencilSimple, Check, Cloud, CloudSlash, UserSwitch, SignIn, UserCircle, Planet
+  Export, Trash, Pause, PencilSimple, Check, Cloud, CloudSlash, UserSwitch, SignIn, UserCircle, Planet, Translate
 } from "@phosphor-icons/react";
 import { toast } from "@/lib/toast";
 import { useCloseOnBack } from "@/lib/backButton";
 import SyncButton from "@/components/SyncButton";
+import Link from "next/link";
 import { tasteSummary, resetTaste } from "@/lib/ir/profile";
 
 const titleCase = (text = "") => text.replace(/\b\w/g, (c) => c.toUpperCase());
 import { START_TOUR_EVENT } from "@/components/AuraTour";
+import { OPEN_TASTE_EVENT } from "@/components/TasteOnboarding";
 
 const timeAgo = (ms) => {
   if (!ms) return "";
@@ -322,6 +324,18 @@ export default function Profile() {
           )}
       </div>
 
+      {/* Afterglow: the year in music */}
+      <Link href="/afterglow" className={styles.afterglowCard}>
+        <span className={styles.afterglowShine} aria-hidden="true" />
+        <img src="/logo-emblem.png" alt="" className={styles.afterglowEmblem} />
+        <div className={styles.afterglowText}>
+          <small>Your year in sound</small>
+          <h3>Afterglow {new Date().getFullYear()}</h3>
+          <p>Top songs, artists, your music clock and more</p>
+        </div>
+        <CaretRight size={20} weight="bold" />
+      </Link>
+
       {/* Aura Orb */}
       <div className={styles.auraSection}>
         <div className={styles.orbWrapper}>
@@ -535,6 +549,15 @@ export default function Profile() {
               {openPanel === id && <div className={styles.panel}>{renderPanel(id)}</div>}
             </div>
           ))}
+
+          <div className={styles.settingItem} onClick={() => window.dispatchEvent(new Event(OPEN_TASTE_EVENT))} style={{ cursor: "pointer" }}>
+            <div className={`${styles.settingIcon} ${styles.installIcon}`}><Translate size={20} color="#ec4899" /></div>
+            <div className={styles.settingInfo}>
+              <h4>Languages &amp; artists</h4>
+              <p>What you love to listen to: shapes your mixes, search and radio</p>
+            </div>
+            <CaretRight size={18} className={styles.chevron} />
+          </div>
 
           <div className={styles.settingItem} onClick={() => window.dispatchEvent(new Event(START_TOUR_EVENT))} style={{ cursor: "pointer" }}>
             <div className={`${styles.settingIcon} ${styles.installIcon}`}><Planet size={20} color="#a855f7" /></div>

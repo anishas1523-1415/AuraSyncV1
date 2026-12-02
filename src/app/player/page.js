@@ -2,8 +2,8 @@
 import { useState, useEffect, useRef, forwardRef } from "react";
 import { useAudio, useAudioProgress } from "@/contexts/AudioContext";
 import styles from "./page.module.css";
-import { motion, AnimatePresence, useMotionValue, useTransform, animate } from "framer-motion";
-import { Play, Pause, SkipBack, SkipForward, CaretDown, Shuffle, ListBullets, Heart, Share, ListPlus } from "@phosphor-icons/react";
+import { motion, AnimatePresence, useMotionValue, useTransform, animate, Reorder, useDragControls } from "framer-motion";
+import { Play, Pause, SkipBack, SkipForward, CaretDown, Shuffle, ListBullets, Heart, Share, ListPlus, Repeat, RepeatOnce, DotsSixVertical } from "@phosphor-icons/react";
 import { useRouter } from "next/navigation";
 import { shareSong } from "@/lib/share";
 import { isMobileApp } from "@/lib/api";
@@ -12,12 +12,14 @@ import { useCloseOnBack } from "@/lib/backButton";
 import SyncButton from "@/components/SyncButton";
 import AddToPlaylistModal from "@/components/AddToPlaylistModal";
 import { recordFeedback } from "@/lib/ir/profile";
+import { transliterateWords, scriptOf } from "@/lib/transliterate";
+import { readStored, writeStored } from "@/lib/storage";
 
 export default function Player() {
   const router = useRouter();
   const { 
     currentTrack, isPlaying, isBuffering, togglePlay, seekTo, playNext, playPrevious, queue, removeFromQueue, playTrack, isShuffle, toggleShuffle,
-    toggleLikeTrack, isTrackLiked, syncUpNext
+    toggleLikeTrack, isTrackLiked, syncUpNext, loopMode, cycleLoop, reorderQueue
   } = useAudio();
   const { progress, duration } = useAudioProgress();
   const [showLyrics, setShowLyrics] = useState(false);
@@ -74,15 +76,23 @@ export default function Player() {
     }
   }, [currentTrack]);
 
-  // Automatically scroll active lyric line to center
+  // The line being sung glides to the upper third of the screen
+  const lyricsViewRef = useRef(null);
   useEffect(() => {
-    if (showLyrics && activeLineRef.current) {
-      activeLineRef.current.scrollIntoView({
-        behavior: "smooth",
-        block: "center"
-      });
-    }
+    const view = lyricsViewRef.current;
+    const line = activeLineRef.current;
+    if (!showLyrics || !view || !line) return;
+    view.scrollTo({ top: Math.max(0, line.offsetTop - view.clientHeight * 0.3), behavior: "smooth" });
   }, [activeLyricIndex, showLyrics]);
+
+  // Tamil / Hindi lyrics: the Latin reading under each word (the listener can turn it off)
+  const [showReading, setShowReading] = useState(true);
+  useEffect(() => { setShowReading(readStored("aurasynq_lyrics_reading", true) !== false); }, []);
+  const toggleReading = (e) => {
+    e.stopPropagation();
+    setShowReading((on) => { writeStored("aurasynq_lyrics_reading", !on); return !on; });
+  };
+  const lyricsHaveScript = !!currentTrack?.lyrics?.some((l) => scriptOf(l.text));
 
   if (!currentTrack) {
     return <div className={styles.container}><h1 className={styles.empty}>Select a track from the Bubbles to begin</h1></div>;
@@ -305,39 +315,34 @@ export default function Player() {
               >
                 <Shuffle size={13} weight="bold" />
               </button>
+              <button
+                className={`${styles.queueShuffleBtn} ${styles.loopBtn} ${loopMode ? styles.activeShuffle : ""}`}
+                onClick={() => {
+                  if (typeof navigator !== "undefined" && navigator.vibrate) navigator.vibrate(10);
+                  cycleLoop();
+                }}
+                title={["Loop off", "Play this song once more", "Play this song twice more", "On repeat"][loopMode]}
+                aria-label={["Loop off", "Loop once", "Loop twice", "Loop forever"][loopMode]}
+              >
+                {loopMode === 3 ? <Repeat size={13} weight="bold" /> : <RepeatOnce size={13} weight="bold" />}
+                {loopMode > 0 && <span className={styles.loopCount}>{loopMode === 3 ? "∞" : `${loopMode}×`}</span>}
+              </button>
               <SyncButton size="sm" onSync={syncUpNext} />
               <span className={styles.queueCount}>{queue.length} songs</span>
             </div>
           </div>
-          <div className={styles.queueList}>
-            {queue.map((track, i) => {
-              const isActive = currentTrack.id === track.id;
-              return (
-                <div 
-                  key={`${track.id}-${i}`}
-                  className={`${styles.queueItem} ${isActive ? styles.activeQueueItem : ""}`}
-                  onClick={() => handlePlayFromQueue(track)}
-                >
-                  <img src={track.cover} alt="" className={styles.queueThumb} />
-                  <div className={styles.queueInfo}>
-                    <h4>{track.title?.split("|")[0].split("(")[0].trim()}</h4>
-                    <p>{track.artist}</p>
-                  </div>
-                  <div className={styles.queueActions}>
-                    {queue.length > 1 && (
-                      <button 
-                        className={styles.removeQueueBtn} 
-                        onClick={(e) => handleRemoveFromQueue(track.id, e)}
-                        title="Remove from queue"
-                      >
-                        ✕
-                      </button>
-                    )}
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+          <Reorder.Group axis="y" values={queue} onReorder={reorderQueue} className={styles.queueList} as="div">
+            {queue.map((track) => (
+              <QueueRow
+                key={track.id}
+                track={track}
+                isActive={currentTrack.id === track.id}
+                canRemove={queue.length > 1}
+                onPlay={() => handlePlayFromQueue(track)}
+                onRemove={(e) => handleRemoveFromQueue(track.id, e)}
+              />
+            ))}
+          </Reorder.Group>
           
           <button 
             className={styles.closeQueueBtn} 
@@ -347,25 +352,61 @@ export default function Player() {
           </button>
         </div>
       ) : (
-        <div className={styles.lyricsView} onClick={handleTap}>
+        <div className={styles.lyricsView} onClick={handleTap} ref={lyricsViewRef}>
+          {lyricsHaveScript && (
+            <button className={`${styles.readingToggle} ${showReading ? styles.readingOn : ""}`} onClick={toggleReading} title="Show how to read the lyrics">
+              <span>அ</span><span>Aa</span>
+            </button>
+          )}
           <div className={styles.waterfall}>
-            {currentTrack.lyrics?.map((line, i) => {
+            {currentTrack.lyrics?.map((line, i, all) => {
               const isActive = i === activeLyricIndex;
               const isPast = i < activeLyricIndex;
+              const distance = activeLyricIndex < 0 ? 3 : Math.min(4, Math.abs(i - activeLyricIndex));
+              const next = all[i + 1];
+              const words = line.text.split(/\s+/).filter(Boolean);
+              const readings = showReading ? transliterateWords(line.text) : null;
+              // How the line is sung over time: words light up in turn, weighted by their length
+              const span = Math.max(1.2, Math.min((next ? next.time : line.time + 6) - line.time - 0.25, words.length * 0.75 + 1.2));
+              const sung = isActive ? Math.min(1, Math.max(0, (progress - line.time) / span)) : isPast ? 1 : 0;
+              const lengths = words.map((w) => Math.max(1, [...w].length));
+              const total = lengths.reduce((a, b) => a + b, 0);
+              let before = 0;
+              // An instrumental gap after this line: breathing dots until the next line
+              const gapStart = line.time + span + 1;
+              const inGap = isActive && next && next.time - gapStart > 4 && progress > gapStart;
               return (
-                <div 
-                  key={i} 
-                  ref={isActive ? activeLineRef : null}
-                  className={`${styles.lyricLine} ${isActive ? styles.lyricActive : ''} ${isPast ? styles.lyricPast : ''}`}
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    seekTo(line.time);
-                  }}
-                  onDoubleClick={(e) => {
-                    e.stopPropagation();
-                  }}
-                >
-                  {line.text}
+                <div key={i} className={styles.lyricBlock}>
+                  <div
+                    ref={isActive ? activeLineRef : null}
+                    className={`${styles.lyricLine} ${isActive ? styles.lyricActive : ""} ${isPast ? styles.lyricPast : ""}`}
+                    data-distance={distance}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      seekTo(line.time);
+                    }}
+                    onDoubleClick={(e) => {
+                      e.stopPropagation();
+                    }}
+                  >
+                    {words.map((word, w) => {
+                      const start = before / total;
+                      before += lengths[w];
+                      const end = before / total;
+                      const fill = Math.min(1, Math.max(0, (sung - start) / (end - start)));
+                      return (
+                        <span key={w} className={styles.lyricWord}>
+                          <span className={styles.wordText} style={isActive ? { "--fill": `${Math.round(fill * 100)}%` } : undefined}>{word}</span>
+                          {readings && readings[w] && readings[w] !== word && <span className={styles.wordReading}>{readings[w]}</span>}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  {inGap && (
+                    <div className={styles.interlude} style={{ "--gap": Math.min(1, (progress - gapStart) / (next.time - gapStart)) }}>
+                      <i /><i /><i />
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -413,6 +454,42 @@ const cardVariants = {
     }
   })
 };
+
+// One Up Next row: tap to play, drag the handle to move it, ✕ to remove
+function QueueRow({ track, isActive, canRemove, onPlay, onRemove }) {
+  const controls = useDragControls();
+  return (
+    <Reorder.Item
+      value={track}
+      as="div"
+      dragListener={false}
+      dragControls={controls}
+      className={`${styles.queueItem} ${isActive ? styles.activeQueueItem : ""}`}
+      onClick={onPlay}
+      whileDrag={{ scale: 1.03, boxShadow: "0 12px 30px rgba(0,0,0,0.45)", zIndex: 5 }}
+    >
+      <img src={track.cover} alt="" className={styles.queueThumb} draggable={false} />
+      <div className={styles.queueInfo}>
+        <h4>{track.title?.split("|")[0].split("(")[0].trim()}</h4>
+        <p>{track.artist}</p>
+      </div>
+      <div className={styles.queueActions}>
+        {canRemove && (
+          <button className={styles.removeQueueBtn} onClick={onRemove} title="Remove from queue">✕</button>
+        )}
+        <span
+          className={styles.dragHandle}
+          onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); controls.start(e); }}
+          onClick={(e) => e.stopPropagation()}
+          aria-label="Drag to move"
+          role="button"
+        >
+          <DotsSixVertical size={20} weight="bold" />
+        </span>
+      </div>
+    </Reorder.Item>
+  );
+}
 
 const SWIPE_DISTANCE = 80;
 const SWIPE_VELOCITY = 400;

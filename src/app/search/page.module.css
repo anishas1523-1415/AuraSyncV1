@@ -319,3 +319,85 @@
 }
 
 .momentChip:active { transform: scale(0.95); }
+
+/* ─── Browse: languages, artists, new releases (posters), best new songs ─── */
+.langRow { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.langMore { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+
+.artistRow, .posterRow {
+  display: flex;
+  gap: 14px;
+  overflow-x: auto;
+  padding: 4px 2px 8px;
+  margin: 0 -2px;
+  scroll-snap-type: x proximity;
+  scrollbar-width: none;
+}
+.artistRow::-webkit-scrollbar, .posterRow::-webkit-scrollbar { display: none; }
+
+.artistCard {
+  flex: 0 0 auto;
+  width: 96px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  border: none;
+  background: none;
+  color: #fff;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+.artistPhoto {
+  width: 92px !important;
+  height: 92px !important;
+  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.12), 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.artistCard span { font-size: 0.8rem; font-weight: 600; text-align: center; line-height: 1.25; color: rgba(255, 255, 255, 0.85); }
+
+.poster {
+  flex: 0 0 auto;
+  width: 150px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border: none;
+  background: none;
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+  scroll-snap-align: start;
+}
+.poster img {
+  width: 150px;
+  height: 150px;
+  border-radius: 18px;
+  object-fit: cover;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45);
+  margin-bottom: 4px;
+}
+.poster strong, .poster small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.poster strong { font-size: 0.88rem; }
+.poster small { font-size: 0.76rem; color: rgba(255, 255, 255, 0.55); }
+
+.bestList { display: flex; flex-direction: column; gap: 8px; }
+.bestItem {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px 8px 8px;
+  border-radius: 16px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: rgba(255, 255, 255, 0.03);
+  color: #fff;
+  text-align: left;
+  cursor: pointer;
+}
+.bestItem img { width: 52px; height: 52px; border-radius: 12px; object-fit: cover; }
+.bestRank { width: 18px; text-align: center; font-weight: 900; color: rgba(240, 171, 252, 0.85); }
+.bestInfo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.bestInfo strong, .bestInfo small { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.bestInfo strong { font-size: 0.92rem; }
+.bestInfo small { font-size: 0.78rem; color: rgba(255, 255, 255, 0.55); }
+.bestPlay { color: rgba(255, 255, 255, 0.6); flex-shrink: 0; }
